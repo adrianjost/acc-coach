@@ -1,8 +1,17 @@
-# ACC Coach
+<p align="center"><img src="assets/logo.png" alt="ACC Coach logo: a racing line through a corner" width="160"></p>
 
-Live audio coaching for **Assetto Corsa Competizione** on Windows. Tones tell you when and how hard to brake and accelerate, and a voice tells you after each corner what to improve.
+<h1 align="center">ACC Coach</h1>
 
-> **Early version (0.1.1).** Developed and tested on one PC with one car and track (McLaren 720S GT3, Misano). Learning a new track from AI cars has only been tested with simulated opponents so far. On a new track, trust your eyes first and the tones second.
+<p align="center"><b>A race engineer in your ear for Assetto Corsa Competizione.</b><br>
+Hear when to brake, how hard, and when to get back on the throttle. Keep your eyes on the track.</p>
+
+<p align="center"><a href="../../releases/latest"><b>Download for Windows</b></a> · <a href="#install">Install</a> · <a href="#learning-a-track">Learn a track</a> · <a href="#tips">Tips</a></p>
+
+![A corner seen from above and the tones you hear: two beeps, a high steady tone for full braking, a falling tone for releasing the brake, silence while rolling, and a low rising hum for the throttle](assets/corner.svg)
+
+![Examples of the spoken feedback: Braked 9 early, Closer to apex, Great corner](assets/feedback.svg)
+
+> **Early version (0.1.2).** Developed and tested on one PC with one car and track (McLaren 720S GT3, Misano). Learning a new track from AI cars has only been tested with simulated opponents so far. On a new track, trust your eyes first and the tones second.
 
 ## Install
 
@@ -14,9 +23,9 @@ You hear a short demo of the tones and "Coach ready". It does not matter whether
 
 ## What you hear
 
-| Sound | Meaning |
+| Sound | What to do |
 |---|---|
-| Two short beeps | A braking zone is coming |
+| Two short beeps | Get ready, a braking zone is coming |
 | High steady tone | Brake at full pressure |
 | Falling tone | Release the brake at the same rate |
 | Silence | Off the brake, let the car roll |
@@ -25,21 +34,19 @@ You hear a short demo of the tones and "Coach ready". It does not matter whether
 
 The timing follows your current speed and, if you are well inside your usual line, a tighter corner.
 
-The voice comments on each corner, for example:
-
-- "Braked 9 early": you braked 9 metres before the reference point.
-- "Closer to apex", "Turn in later", "More apex speed": what to change next time.
-- "Front sliding, softer throttle": the front tyres are sliding, so ease off the throttle.
+After the corner, the voice names the one or two things that matter most, such as "Turn in later", "More apex speed" or "Front sliding, softer throttle". It stays quiet if there is no time before the next braking zone.
 
 In close fights the voice only comments on your braking. The tones do not know about cars ahead of you: **brake earlier when you follow someone closely.**
 
 ## Learning a track
 
-**With AI cars:** start a race against strong AI, ideally in the same car. The first two or three laps are silent while the program records them. At "Learning from the AI" the tones start. Brake points are deliberately about 10 m early at first.
+![Three steps: the first laps are silent while AI cars are recorded, then the tones follow the AI laps, then your own fastest laps take over](assets/learning.svg)
+
+**With AI cars:** start a race against strong AI, ideally in the same car. The tones start after two or three laps.
 
 **Alone:** drive three valid laps.
 
-At "Now using your own laps" your own fastest laps take over. That happens after three valid laps if your best is within 3 % of the best AI lap, and after ten valid laps in any case. The references update as you get faster.
+Your own laps take over after three valid laps if your best is within 3 % of the best AI lap, and after ten valid laps in any case.
 
 ## Tips
 
@@ -65,7 +72,7 @@ Build the exe:
 
 ```powershell
 pip install pyinstaller
-pyinstaller --onefile --console --name ACC-Coach --hidden-import logger --hidden-import ai --hidden-import tones --hidden-import coach --hidden-import model start.py
+pyinstaller --onefile --console --name ACC-Coach --icon assets/logo.ico --hidden-import logger --hidden-import ai --hidden-import tones --hidden-import coach --hidden-import model start.py
 ```
 
 ## Notes
