@@ -2,9 +2,7 @@
 
 Live audio coaching for **Assetto Corsa Competizione** on Windows. Tones tell you when and how hard to brake and accelerate, and a voice tells you after each corner what to improve.
 
-[Deutsche Anleitung](README.de.md)
-
-> **Early version (0.1.0).** Developed and tested on one PC with one car and track (McLaren 720S GT3, Misano). Learning a new track from AI cars has only been tested with simulated opponents so far. On a new track, trust your eyes first and the tones second.
+> **Early version (0.1.1).** Developed and tested on one PC with one car and track (McLaren 720S GT3, Misano). Learning a new track from AI cars has only been tested with simulated opponents so far. On a new track, trust your eyes first and the tones second.
 
 ## Install
 
@@ -67,10 +65,8 @@ Build the exe:
 
 ```powershell
 pip install pyinstaller
-pyinstaller --onefile --console --name ACC-Coach --hidden-import logger --hidden-import ki --hidden-import toene --hidden-import coach --hidden-import modell start.py
+pyinstaller --onefile --console --name ACC-Coach --hidden-import logger --hidden-import ai --hidden-import tones --hidden-import coach --hidden-import model start.py
 ```
-
-Code comments are in German.
 
 ## Notes
 

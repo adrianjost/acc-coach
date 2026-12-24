@@ -1,42 +1,42 @@
-"""Runden laden, Bremszonen finden, Bremspunkt nach Tempo berechnen."""
+"""Load laps, find braking zones, compute the brake point from the speed."""
 import glob, json, os
 import numpy as np
-from pfade import DATEN, RUN
-CFG = os.path.join(DATEN, 'bremspunkte.json')      # optional: von Hand gepflegte Punkte für Misano im 720S GT3
+from paths import DATA, LAP_DIR
+CFG = os.path.join(DATA, 'brake_points.json')      # optional: hand-kept points for Misano in the 720S GT3
 L = 4226; TRACK, CAR = '', ''; REG = [globals()]
 
 _cache = {}
-def setze(track, car):
-    """Stellt alle Module auf Strecke und Auto ein. False, solange die Streckenlänge unbekannt ist."""
+def select(track, car):
+    """Switches all modules to this track and car. False while the track length is unknown."""
     global TRACK, CAR
-    TRACK, CAR = track, car; f = os.path.join(RUN, 'ki_'+track, 'strecke.json'); l = 4226 if track.lower() == 'misano' else None
+    TRACK, CAR = track, car; f = os.path.join(LAP_DIR, 'ai_'+track, 'track.json'); l = 4226 if track.lower() == 'misano' else None
     try: l = l or json.load(open(f))['L']
     except (OSError, ValueError, KeyError): pass
     for g in REG: g['L'] = l or 4226
     return bool(l)
-def ordner(): return os.path.join(RUN, f'{TRACK}_{CAR}')
-def runden():
+def folder(): return os.path.join(LAP_DIR, f'{TRACK}_{CAR}')
+def lap_files():
     ms = lambda f: int(f.split('_')[-2])
-    return [sorted(glob.glob(os.path.join(*o)), key=ms) for o in ((ordner(), '*_ok.csv'), (RUN, 'ki_'+TRACK, '*_ki.csv'))]
-def quelle():
-    """'eigen' ab 3 gültigen Runden, wenn deine beste höchstens 3 % langsamer als die KI ist, spätestens ab 10; vorher 'ki'."""
-    e, k = runden(); ms = lambda f: int(f.split('_')[-2])
-    if len(e) >= 3 and (len(k) < 3 or len(e) >= 10 or ms(e[0]) <= 1.03*ms(k[0])): return 'eigen'
-    return 'ki' if len(k) >= 3 else None
-def punkte():
-    """Bremspunkte: in Misano die gepflegte Liste, sonst aus den Runden."""
-    if TRACK.lower() == 'misano' and CAR == 'mclaren_720s_gt3' and quelle() == 'eigen' and os.path.exists(CFG):
-        with open(CFG) as h: return json.load(h)['punkte']
-    return berechnen()
+    return [sorted(glob.glob(os.path.join(*o)), key=ms) for o in ((folder(), '*_ok.csv'), (LAP_DIR, 'ai_'+TRACK, '*_ai.csv'))]
+def source():
+    """'own' from 3 valid laps if your best is at most 3 % slower than the AI, from 10 laps in any case; 'ai' before that."""
+    e, k = lap_files(); ms = lambda f: int(f.split('_')[-2])
+    if len(e) >= 3 and (len(k) < 3 or len(e) >= 10 or ms(e[0]) <= 1.03*ms(k[0])): return 'own'
+    return 'ai' if len(k) >= 3 else None
+def brake_points():
+    """Brake points: the hand-kept list at Misano if there is one, otherwise computed from the laps."""
+    if TRACK.lower() == 'misano' and CAR == 'mclaren_720s_gt3' and source() == 'own' and os.path.exists(CFG):
+        with open(CFG) as h: return json.load(h)['points']
+    return compute_points()
 def laps(n=15):
-    """Die n schnellsten gültigen Runden (im Prozess zwischengespeichert)."""
-    q = quelle(); F = runden()[q == 'ki'][:n] if q else []
+    """The n fastest valid laps (cached within the process)."""
+    q = source(); F = lap_files()[q == 'ai'][:n] if q else []
     for f in F:
         if f not in _cache:
             with open(f) as h: c = h.readline().strip().split(','); d = np.loadtxt(h, delimiter=',')
             _cache[f] = {q: d[:, j] for j, q in enumerate(c)}
         yield _cache[f]
-def berechnen():
+def compute_points():
     al = []; n = 0
     for k in laps():
         n += 1; m = k['pos']*L; b = k['brake']
@@ -50,8 +50,8 @@ def berechnen():
     gr = [g for g in gr if len(g) >= n/2]
     return [int(round(np.median(g))) for g in gr]
 class Dyn:
-    """Bremspunkt nach Tempo: Bremsweg ~ v²/(2a). a und übliches Tempo stammen aus den eigenen Runden."""
-    VOR, NACH = 15, 60                 # höchstens so viele Meter früher / später
+    """Brake point by speed: braking distance ~ v²/(2a). a and the usual speed come from the recorded laps."""
+    MAX_EARLY, MAX_LATE = 15, 60                 # at most this many metres earlier / later
     def __init__(s, pts):
         K = list(laps()); best = min(k['t'][-1] for k in K); K = [k for k in K if k['t'][-1] < best*1.03]; G = np.arange(L); s.v = {}; s.a = {}; s.off = {}
         V = []
@@ -67,17 +67,17 @@ class Dyn:
                 w = (m > p-50) & (m < p+250) & (k['t'] > .3); T = np.interp([p-50, p+250], m[w], k['t'][w]); O.append((T[1]-T[0], m[o]-p, v0))
                 if m[e]-m[o] > 15: A.append((v0*v0-v1*v1)/2/(m[e]-m[o]))
             O = sorted(O)[:5]; s.off[p] = float(np.clip(np.median([x[1] for x in O]), -20, 20)); s.v[p] = float(np.median([x[2] for x in O])); s.a[p] = float(np.median(A))
-    def shift(s, p, v):                # v in m/s am Bremspunkt; + = später bremsen
-        return s.off[p]+min(max((s.v[p]**2-v*v)/2/s.a[p], -s.VOR), s.NACH) if p in s.v else 0
-    def ahead(s, p, m, v):             # aus dem Tempo hier auf das Tempo am Bremspunkt schließen
+    def shift(s, p, v):                # v in m/s at the brake point; + = brake later
+        return s.off[p]+min(max((s.v[p]**2-v*v)/2/s.a[p], -s.MAX_EARLY), s.MAX_LATE) if p in s.v else 0
+    def ahead(s, p, m, v):             # infer the speed at the brake point from the speed here
         return s.shift(p, s.v[p]+v-s.prof[int(m) % L]) if p in s.v else 0
 
-def gaspunkt(pts):
-    """Wo du in deinen 5 schnellsten Durchgängen ohne späteres Lupfen aufs Gas gegangen bist, und wie schnell du dort warst."""
+def throttle_point(pts):
+    """Where you got on the throttle in your 5 fastest passes without a later lift, and how fast you were there."""
     K = list(laps()); Z = {}
     for p in pts:
         nx = min([q for q in pts if q > p], default=L)
-        if nx-p < 250: continue        # gleich folgt der nächste Bremston
+        if nx-p < 250: continue        # the next brake tone follows right away
         end = min(nx-10, p+420); o = []
         for k in K:
             m = k['pos']*L; t = k['t']; w = np.flatnonzero((m > p-50) & (m < end) & (t > .3)); b = w[(k['brake'][w] > .05) & (m[w] < p+230)]
@@ -86,6 +86,6 @@ def gaspunkt(pts):
             if i is None: continue
             n = w[(w > i) & (t[w] < t[i]+2)]; mx = np.maximum.accumulate(g[n]); lift = bool(((mx > .7) & (g[n] < mx-.4)).any())
             T = np.interp([p-50, end], m[w], t[w]); o.append((T[1]-T[0], m[i], k['speed'][i], lift))
-        gut = sorted(x for x in o if not x[3])[:5]
-        if len(gut) >= 3: Z[p] = dict(m=float(np.median([x[1] for x in gut])), v=float(np.median([x[2] for x in gut])), alle=[round(float(x[1])) for x in gut])
+        good = sorted(x for x in o if not x[3])[:5]
+        if len(good) >= 3: Z[p] = dict(m=float(np.median([x[1] for x in good])), v=float(np.median([x[2] for x in good])), all=[round(float(x[1])) for x in good])
     return Z

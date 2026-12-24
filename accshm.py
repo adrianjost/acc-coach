@@ -1,4 +1,4 @@
-"""Liest ACCs Shared Memory (nur lesend, legt nichts an)."""
+"""Reads ACC's shared memory (read-only, creates nothing)."""
 import ctypes as C, struct
 from ctypes import wintypes as W
 k = C.WinDLL('kernel32', use_last_error=True)
@@ -10,7 +10,7 @@ class Page:
     def __init__(s, name, size):
         s.size = size
         s.h = k.OpenFileMappingW(4, False, 'Local\\' + name)
-        if not s.h: raise OSError(name + ' nicht vorhanden (ACC läuft nicht?)')
+        if not s.h: raise OSError(name + ' not found (is ACC running?)')
         s.p = k.MapViewOfFile(s.h, 4, 0, 0, 0)
         if not s.p: k.CloseHandle(s.h); raise OSError('MapViewOfFile ' + name)
     def read(s): return C.string_at(s.p, s.size)

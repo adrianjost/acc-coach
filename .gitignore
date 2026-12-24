@@ -2,6 +2,6 @@ __pycache__/
 build/
 dist/
 *.spec
-runden/
+laps/
 *.log
 *.pkl
