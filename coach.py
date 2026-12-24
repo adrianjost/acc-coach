@@ -1,5 +1,5 @@
 """Spoken live feedback after each braking zone, only when there is time before the next brake tone."""
-import math, struct, subprocess, time
+import math, struct, subprocess, threading, time
 import braking as BT
 L = BT.L; BT.REG.append(globals())
 PS = ("Add-Type -AssemblyName System.Speech; $s=New-Object System.Speech.Synthesis.SpeechSynthesizer; "
@@ -78,8 +78,8 @@ def cars(b, x, z):
 
 class Coach:
     FAST, POINT = .35, 6            # s, metres
-    KC, KG, PUSH = 9.7617, .00577, .15   # steering needed for the curvature and lateral force (720S GT3)
-    def __init__(s, say, ref, dyn=None): s.say = say; s.dyn = BT.Dyn(list(ref)) if dyn is None else dyn; s.ref = ref; s.busy = 0; s.info = None; s.log = False; s.earlier = None; s.clear()
+    PUSH = .0154                    # front sliding: this much more steering than needed, relative to kc
+    def __init__(s, say, ref, dyn=None): s.say = say; s.dyn = BT.Dyn(list(ref)) if dyn is None else dyn; s.ref = ref; s.busy = 0; s.info = None; s.log = False; s.steering = None; s.note = None; s.earlier = None; s.clear()
     def clear(s): s.prev = s.z = s.msg = s.g = None
     def feed(s, now, m, kmh, gas, brake, pts, steer=0, glat=0, x=0, zz=0, near=False, gear=0):
         if s.prev is None: s.prev = (now, m, brake); return
@@ -115,8 +115,9 @@ class Coach:
             if z['turnin'] is None and off > 0 and -steer*r['turn'] > .1: z['turnin'] = m
             v = kmh/3.6; g = abs(glat)*9.81
             if v > 8 and g > 5:
+                kc, kg = s.steering or (9e9, 0)      # unknown car: no verdict on the front tyres
                 real = -steer if glat > 0 else steer
-                z['push'] = z['push']+dt if real-(s.KC*g/v**2+s.KG*g) > s.PUSH else 0; z['pm'][ph] = max(z['pm'][ph], z['push'])
+                z['push'] = z['push']+dt if real-(kc*g/v**2+kg*g) > s.PUSH*kc else 0; z['pm'][ph] = max(z['pm'][ph], z['push'])
                 if real < -.05: z['cs'][ph] += dt
             if ph and off < r['exit']-p: z['vmin'] = min(z['vmin'], kmh)
             if gas < .1 and brake < .03: z['coast'] += dt
@@ -136,6 +137,10 @@ class Coach:
             free = min(((p-m) % L for p in pts), default=9e9)/(kmh/3.6) - 1.55
             for t in s.msg[0]:
                 if dur(t) < free*.7: s.busy = now+dur(t); s.msg = None; s.say(t); break
+        if s.note and not s.msg and not s.z and brake < .05 and now > s.busy and kmh > 40:      # news that can wait for a quiet moment
+            free = min([(p-m) % L for p in pts]+([(s.g['r']['pos']-m) % L] if s.g else []), default=9e9)/(kmh/3.6) - 1.55
+            for t in s.note:
+                if dur(t) < free*.7: s.busy = now+dur(t); s.note = None; s.say(t); break
     def throttle(s, q, kmh):
         """Judges by the speed on the straight. Long TC interventions do not count as mistakes: in the recorded data such exits are not slower."""
         dv = kmh-q['r']['v']; full = (q['full'] or q['r']['pos'])-q['r']['full']
@@ -178,12 +183,27 @@ class Coach:
         head = '' if tip.startswith('Braked') else f'{w}. '
         return ([f'{head}{tip}. {t2}.'] if t2 else [])+[f'{head}{tip}.', f'{tip}.', w]
 
+def learn_steering(c, car):
+    """Runs in the background: learns the steering of cars without a known model, from 3 valid laps on any track."""
+    seen = q = None
+    while True:
+        k = car()
+        if k and k not in BT.STEERING:
+            try:
+                F = BT.car_laps(k)
+                if len(F) >= 3:
+                    if (k, F) != seen: seen = k, F; q = BT.steering(F)
+                    if q and c.steering != q and k == car(): print(f'Steering learned for {k} from {len(F)} laps', flush=True); c.steering = q
+            except (OSError, ValueError) as e: print('Steering not learned:', e, flush=True)
+        time.sleep(10)
+
 def main():
     import accshm as A
     v = subprocess.Popen(['powershell', '-NoProfile', '-Command', PS], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     print(v.stdout.readline().strip(), flush=True)
     def say(t): print(time.strftime('%H:%M:%S'), t, flush=True); v.stdin.write(t+'\n'); v.stdin.flush()
-    import model; M = None; mz = 0; key = None; announced = None; say('Coach ready'); c = Coach(say, {}, 0); tr = Traffic(); c.log = True; c.earlier = lambda p, off, x, z: model.earlier(M, p, model.inside(M, p, off, x, z)); pg = None; last = 0; pts = []; known = False
+    import model; M = None; mz = 0; key = None; announced = None; say('Coach ready'); c = Coach(say, {}, 0); tr = Traffic(); c.log = True; c.earlier = lambda p, off, x, z: model.earlier(M, p, model.inside(M, p, off, x, z)); pg = None; last = 0; pts = []; known = False; best = {}
+    threading.Thread(target=learn_steering, args=(c, lambda: key and key[1]), daemon=True).start()
     while True:
         try:
             if pg is None or time.time()-last > 5:
@@ -192,11 +212,13 @@ def main():
                 pg = A.open_all(); st = A.static(pg[2].read())
                 k = (st['track'], st['car'])
                 if all(k) and (k != key or not known): known = BT.select(*k)
-                if all(k) and k != key: key = k; M = None; mz = 0; pts = []; c.clear(); c.PUSH = Coach.PUSH if k[1] == 'mclaren_720s_gt3' else 9; print('Track:', *k, flush=True)      # the steering model only applies to the 720S GT3
+                if all(k) and k != key: key = k; M = None; mz = 0; pts = []; c.clear(); c.note = None; c.steering = BT.STEERING.get(k[1]); print('Track:', *k, flush=True)
                 if key and known and model.built_at() != mz and not (c.z or c.g):
                     mz = model.built_at(); M = model.load(); c.ref = M['refs']; c.dyn = M['dyn']; pts = M['pts']; print('New reference loaded, source:', 'AI laps' if M['source'] == 'ai' else 'own laps', flush=True)
                     if (key, M['source']) != announced and not (announced is None and M['source'] == 'own'): say('Learning from the AI' if M['source'] == 'ai' else 'Now using your own laps')
-                    announced = (key, M['source'])
+                    elif M['source'] == 'own' and key in best and BT.best_lap() < best[key]: c.note = ['New best lap, reference updated.', 'New best lap.']
+                    announced = (key, M['source']); b = BT.best_lap()
+                    if b: best[key] = min(b, best.get(key, b))
             b = pg[1].read(); g = A.graphics(b)
             if pts and g['status'] == 2 and not g['inpit'] and not g['pitlane']:
                 p = A.physics(pg[0].read()); c.feed(time.time(), g['pos']*L, p['speed'], p['gas'], p['brake'], pts, p['steer'], p['glat'], g['x'], g['z'], tr.near(g['x'], g['z'], cars(b, g['x'], g['z'])), p['gear'])

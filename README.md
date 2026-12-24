@@ -11,7 +11,7 @@ Hear when to brake, how hard, and when to get back on the throttle. Keep your ey
 
 ![Examples of the spoken feedback: Braked 9 early, Closer to apex, Great corner](assets/feedback.svg)
 
-> **Early version (0.1.2).** Developed and tested on one PC with one car and track (McLaren 720S GT3, Misano). Learning a new track from AI cars has only been tested with simulated opponents so far. On a new track, trust your eyes first and the tones second.
+> **Early version (0.1.3).** Developed and tested on one PC with one car and track (McLaren 720S GT3, Misano). Learning a new track from AI cars has only been tested with simulated opponents so far. On a new track, trust your eyes first and the tones second.
 
 ## Install
 
@@ -48,12 +48,14 @@ In close fights the voice only comments on your braking. The tones do not know a
 
 Your own laps take over after three valid laps if your best is within 3 % of the best AI lap, and after ten valid laps in any case.
 
+The reference works corner by corner: for each corner it uses your best passes from your 15 fastest valid laps. After a new best lap you hear "New best lap, reference updated".
+
 ## Tips
 
 - **Tones too quiet?** Turn ACC down in the Windows volume mixer.
 - **No tones?** The window shows `not learned yet` until there are enough laps. Laps with track limit violations and pit laps do not count.
 - **Voice:** it uses the first English Windows voice, otherwise your default voice.
-- **Steering advice** is only available in the McLaren 720S GT3.
+- **Changing cars:** the program detects your car. "Front sliding" advice starts after three valid laps in a new car, on any track. For the McLaren 720S GT3 it works right away.
 
 ## Your data
 

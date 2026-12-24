@@ -18,6 +18,9 @@ def folder(): return os.path.join(LAP_DIR, f'{TRACK}_{CAR}')
 def lap_files():
     ms = lambda f: int(f.split('_')[-2])
     return [sorted(glob.glob(os.path.join(*o)), key=ms) for o in ((folder(), '*_ok.csv'), (LAP_DIR, 'ai_'+TRACK, '*_ai.csv'))]
+def best_lap():
+    """Your fastest valid lap on this track in ms, or None."""
+    e = lap_files()[0]; return int(e[0].split('_')[-2]) if e else None
 def source():
     """'own' from 3 valid laps if your best is at most 3 % slower than the AI, from 10 laps in any case; 'ai' before that."""
     e, k = lap_files(); ms = lambda f: int(f.split('_')[-2])
@@ -49,6 +52,22 @@ def compute_points():
         else: gr.append([x])
     gr = [g for g in gr if len(g) >= n/2]
     return [int(round(np.median(g))) for g in gr]
+STEERING = {'mclaren_720s_gt3': (9.7617, .00577)}      # cars with a known steering model
+def car_laps(car):
+    """The 10 latest valid laps in this car, on any track."""
+    return sorted(glob.glob(os.path.join(LAP_DIR, '*_'+glob.escape(car), '*_ok.csv')), key=os.path.basename)[-10:]
+def steering(files):
+    """Learns how much steering a car needs: steer = kc*g/v² + kg*g (curvature and lateral force). None if the laps do not give a clear answer."""
+    P = []
+    for f in files:
+        with open(f) as h: c = h.readline().strip().split(','); t, v, y, s = np.loadtxt(h, delimiter=',', usecols=[c.index(q) for q in ('t', 'speed', 'glat', 'steer')]).T
+        g = abs(y)*9.81; o = (v > 29) & (g > 5) & (t > 1); P.append(np.c_[g[o]/(v[o]/3.6)**2, g[o], np.where(y[o] > 0, -s[o], s[o])])
+    P = np.concatenate(P) if P else np.empty((0, 3))
+    if len(P) < 2000: return None
+    A, r = P[:, :2], P[:, 2]; w = np.ones(len(P), bool)
+    for _ in range(12):            # ignore slides: refit without the outliers
+        k = np.linalg.lstsq(A[w], r[w], rcond=None)[0]; e = r-A@k; m = np.median(e[w]); d = 1.4826*np.median(abs(e[w]-m)); w = abs(e-m) < 2.5*d
+    return (float(k[0]), float(k[1])) if 2 < k[0] < 40 and d < .01*k[0] else None
 class Dyn:
     """Brake point by speed: braking distance ~ v²/(2a). a and the usual speed come from the recorded laps."""
     MAX_EARLY, MAX_LATE = 15, 60                 # at most this many metres earlier / later
